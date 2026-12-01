@@ -1,0 +1,18 @@
+{
+  "city": "吉首", "title": "公交发展史", "caption": "早期 1 路与支线 · 节选站点 / 线路示意",
+  "stations": [
+    {"id":"rail","name":"火车站","x":120,"y":298,"dy":-31},
+    {"id":"wls","name":"武陵山","x":320,"y":358,"dy":-32},
+    {"id":"square","name":"团结广场","x":505,"y":358,"dy":-32},
+    {"id":"uni","name":"吉首大学","x":680,"y":358,"dy":-32},
+    {"id":"qz","name":"乾州（化肥厂）","x":1020,"y":332,"dy":-32},
+    {"id":"garden","name":"教师花园","x":820,"y":466,"dy":40},
+    {"id":"gov","name":"市政府","x":1010,"y":466,"dy":40},
+    {"id":"terminal","name":"乾州汽车总站","x":1150,"y":420,"dy":-32}
+  ],
+  "events": [
+    {"date":"1975.10.01","text":"1 路开行，连接武陵山与乾州","route":"1 路","color":"#bf3b40","stops":["wls","square","uni","qz"],"frames":105},
+    {"date":"1978 年后","text":"吉首站启用后，1 路向北延至火车站","route":"1 路","color":"#bf3b40","stops":["wls","rail"],"frames":90},
+    {"date":"约 1995 年","text":"1 路支线开通，途经教师花园和市政府","route":"1 支","color":"#963f59","laneY":9,"stops":["rail","wls","square","uni","garden","gov","terminal"],"frames":150}
+  ]
+}

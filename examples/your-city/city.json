@@ -1,0 +1,13 @@
+{
+  "city":"示例城","title":"公交发展史","caption":"虚构练习 · 示意站位",
+  "stations":[
+    {"id":"market","name":"市场","x":200,"y":430,"dy":42},
+    {"id":"hospital","name":"医院","x":470,"y":345,"dy":-32},
+    {"id":"school","name":"学校","x":780,"y":345,"dy":-32},
+    {"id":"terminal","name":"新客站","x":1070,"y":430,"dy":42}
+  ],
+  "events":[
+    {"date":"2000 年","text":"1 路从市场开到学校","route":"1 路","color":"#387c78","stops":["market","hospital","school"],"frames":100},
+    {"date":"2006 年 9 月","text":"学校至新客站段通车","route":"1 路","color":"#387c78","stops":["school","terminal"],"frames":90}
+  ]
+}

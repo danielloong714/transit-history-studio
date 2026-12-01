@@ -1,0 +1,23 @@
+{
+  "name": "transit-history-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "用公交线路和站点事件制作城市交通发展史动画，附吉首制作案例",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "still": "remotion still src/index.ts TransitHistory out/example.png",
+    "render": "remotion render src/index.ts TransitHistory out/example.mp4"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.530",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.530"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "typescript": "5.9.3"
+  }
+}
