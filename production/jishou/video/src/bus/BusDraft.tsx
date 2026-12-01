@@ -1,8 +1,8 @@
 // 吉首公交发展史 · 草稿：开题（站名云 → 全网 + 片名 → 清空）+ 按事件逐条画线。
 // 一镜到底，镜头只做平移和缩放；线宽、车道间距按屏幕像素固定（和地铁图一样，不随缩放变粗变细）。
 import React, { useMemo } from 'react';
-import { AbsoluteFill, Easing, Img, staticFile, useCurrentFrame } from 'remotion';
-import { alignGreenTrack, t2d, useBusData, type Basemap, type Lines } from './data';
+import { AbsoluteFill, Easing, useCurrentFrame } from 'remotion';
+import { alignGreenTrack, t2d, useBusData, type Lines } from './data';
 import { ALIAS, CLIP_EVENTS, EVENTS, EVENTS_BASE, INTRO, VEH, type Ev, type StItem } from './timeline';
 import { currentIds, stateOf, type LS } from './state';
 import { bbFit, buildSchedule, CAMHINT_FUTURE, cityFocus, DWELL, MAG_G, moveFrames, RAIL_GROW, SPEED } from './schedule';
@@ -11,7 +11,7 @@ import BRIDGE from './bridge.json';
 import { musicCredit } from './music';
 import { planStopShots } from './morphCamera';
 import { createLabelObstacles, labelClearOpacity } from './labelObstacles';
-import { labelBox, LABEL_MPP, planStationLabels, shotLabelOffset } from './stationLabelLayout';
+import { labelBox, LABEL_MPP, planStationLabels, shotLabelOffset, type LabelOffset } from './stationLabelLayout';
 
 import { QIANZHOU_TERMINAL, terminalApproach } from './terminalApproach';
 import { planTerminalBadges, terminalBadgeWidth, type TerminalBadgeSlot } from './terminalBadges';
@@ -27,45 +27,14 @@ const RAIL_STYLE = {
 const LNAME: Record<string, string> = { '城乡8': '城乡专线8路', '城乡30': '城乡专线30路' };
 const PLANE = 'M21 15l-8-4V5a1.5 1.5 0 0 0-3 0v6l-8 4v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-4.5l8 2.5z';
 
-const W = 1920;
-const H = 1080;
-const SP = 8.5; // 车道间距（像素）
-const LW = 5.6; // 线宽（像素）
-const PAPER = '#f7f3ea';
-const ROAD = '#fffdf8';
-const INK = '#2b2620';
-const ZH = "'PingFang SC','Hiragino Sans GB',sans-serif";
-const NUM = "'DIN Alternate','Avenir Next Condensed','Helvetica Neue',sans-serif";
+import {W,H,SP,LW,PAPER,ROAD,INK,ZH,NUM,clamp,ease,ceas} from './filmStyle';
+import {Pyramid,lerpCam,type Cam} from './filmMap';
+import {EventBanner,StatsPanel,OverviewBox,RouteBar} from './filmHud';
 
-const clamp = (x: number) => Math.max(0, Math.min(1, x));
-const ease = Easing.inOut(Easing.cubic);
-// 镜头移动用正弦缓动：同样距离，峰值加速度只有立方缓动的四成左右，起步和停下更柔（镜头抖动一定要修好）
-const ceas = Easing.inOut(Easing.sin);
 const mix = (a: string, b: string, t: number) => {
   const p = (s: string) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16));
   const A = p(a), B = p(b);
   return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join('');
-};
-
-type Cam = { x: number; y: number; mpp: number };
-// 镜头插值（镜头抖动一定要修好）：van Wijk–Nuij 平滑缩放平移。远距离移动时途中略微拉远，
-// 屏幕上看到的速度保持平稳，不会一帧扫过上千米（以前 40 帧硬平移几公里，峰值每帧 600 像素，看起来像甩镜头）
-const lerpCam = (a: Cam, b: Cam, t: number): Cam => {
-  if (t <= 0) return a;
-  if (t >= 1) return b;
-  const rho = 1.4, rho2 = rho * rho, rho4 = rho2 * rho2;
-  const w0 = 1920 * a.mpp, w1 = 1920 * b.mpp;
-  const dx = b.x - a.x, dy = b.y - a.y, u1 = Math.hypot(dx, dy);
-  if (u1 < 1e-3 * Math.min(w0, w1)) {
-    return { x: a.x + dx * t, y: a.y + dy * t, mpp: Math.exp(Math.log(a.mpp) + (Math.log(b.mpp) - Math.log(a.mpp)) * t) };
-  }
-  const b0 = (w1 * w1 - w0 * w0 + rho4 * u1 * u1) / (2 * w0 * rho2 * u1);
-  const b1 = (w1 * w1 - w0 * w0 - rho4 * u1 * u1) / (2 * w1 * rho2 * u1);
-  const r0 = Math.log(Math.sqrt(b0 * b0 + 1) - b0), r1 = Math.log(Math.sqrt(b1 * b1 + 1) - b1);
-  const S = (r1 - r0) / rho, s = t * S;
-  const u = (w0 / rho2) * (Math.cosh(r0) * Math.tanh(rho * s + r0) - Math.sinh(r0));
-  const w = (w0 * Math.cosh(r0)) / Math.cosh(rho * s + r0);
-  return { x: a.x + (dx / u1) * u, y: a.y + (dy / u1) * u, mpp: w / 1920 };
 };
 
 /** 把一组线路的范围框进画面（左侧留给数据面板，所以画面中心往右偏） */
@@ -94,41 +63,6 @@ const fitSafe = (pts: [number, number][], minMpp: number, maxMpp: number): Cam =
   if (!isFinite(x0)) return { x: 0, y: 0, mpp: 6 };
   const mpp = Math.min(maxMpp, Math.max(minMpp, (x1 - x0) / 1140, (y1 - y0) / 790));
   return { x: (x0 + x1) / 2 - 50 * mpp, y: (y0 + y1) / 2 - 25 * mpp, mpp };
-};
-
-const Tiles: React.FC<{ bm: Basemap; cam: Cam; opacity?: number }> = ({ bm, cam, opacity = 1 }) => {
-  const span = bm.tile * bm.mpp;
-  const out: React.ReactNode[] = [];
-  for (let r = 0; r < bm.rows; r++) {
-    for (let c = 0; c < bm.cols; c++) {
-      const left = (bm.x0 + c * span - cam.x) / cam.mpp + W / 2;
-      const top = (cam.y - (bm.y1 - r * span)) / cam.mpp + H / 2;
-      const s = span / cam.mpp;
-      if (left > W || top > H || left + s < 0 || top + s < 0) continue;
-      out.push(
-        <Img key={`${bm.dir}/${r}_${c}`} src={staticFile(`basemap/${bm.dir}/${r}_${c}.png`)}
-          style={{ position: 'absolute', left, top, width: s + 0.6, height: s + 0.6, opacity }} />,
-      );
-    }
-  }
-  return <>{out}</>;
-};
-
-/** 底图金字塔（tools/basemap_pyramid.py）：按屏幕实际每像素米数（4K 渲染时 devicePixelRatio=2）选不放大的最粗一级，每帧最多铺二三十块。
- *  原来远景直接铺每像素 3 米的原层，片头 mpp 24 要 160 块、结尾 mpp 60 要 800 多块，16 个标签页一起渲染时图片解码失败、超时（2026-11-26）。
- *  每级最后 30% 把粗一级垫在下面、细一级淡出，换级时不跳。 */
-const DPR = typeof window !== 'undefined' && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
-const Pyramid: React.FC<{ levels: Basemap[]; cam: Cam; opacity?: number }> = ({ levels, cam, opacity = 1 }) => {
-  const t = Math.max(0, Math.log2(cam.mpp / DPR / levels[0].mpp));
-  const k = Math.min(levels.length - 1, Math.floor(t));
-  const u = k + 1 < levels.length ? clamp((t - k - 0.7) / 0.3) : 0;
-  const fade = u * u * (3 - 2 * u);
-  return (
-    <div style={{ position: 'absolute', inset: 0, opacity }}>
-      {fade > 0 && <Tiles bm={levels[k + 1]} cam={cam} />}
-      {fade < 1 && <Tiles bm={levels[k]} cam={cam} opacity={1 - fade} />}
-    </div>
-  );
 };
 
 /** 偏移后的折线在急弯内侧可能自己打结（偏移量大于转弯半径）：找到 40 个点以内相交的两段，把中间那个小圈剪掉。
@@ -331,33 +265,14 @@ const visibleRuns = (P: [number, number][], vis: (k: number) => boolean) => {
   return out;
 };
 
-/** 数字滚动（审查 UI1-2：参考片换年份、日期时数字约 1 秒滚过去）：变了的位旧字往上滑出、新字从下面滑入，右边的位先动；
- *  没变的位不动。位数不同（如 2026 → 远景）就整串上滑替换。p 是 0→1 的进度。 */
-const Roll: React.FC<{ v: string; prev: string; p: number; style: React.CSSProperties }> = ({ v, prev, p, style }) => {
-  const cell = (key: React.Key, ch: string, o: string | null, q: number) => (
-    <span key={key} style={{ position: 'relative', display: 'inline-block', overflow: 'hidden', verticalAlign: 'bottom' }}>
-      <span style={{ visibility: o !== null && q < 1 ? 'hidden' : 'visible' }}>{ch}</span>
-      {o !== null && q < 1 && (
-        <>
-          <span style={{ position: 'absolute', left: 0, top: 0, transform: `translateY(${-q * 100}%)`, opacity: 1 - q }}>{o}</span>
-          <span style={{ position: 'absolute', left: 0, top: 0, transform: `translateY(${(1 - q) * 100}%)`, opacity: q }}>{ch}</span>
-        </>
-      )}
-    </span>
-  );
-  if (p >= 1 || prev === v) return <span style={style}>{v}</span>;
-  if ([...prev].length !== [...v].length) return <span style={style}>{cell(0, v, prev, ease(clamp(p * 1.25)))}</span>;
-  const a = [...v], b = [...prev], n = a.length;
-  return <span style={{ ...style, display: 'inline-flex' }}>{a.map((ch, i) => cell(i, ch, b[i] === ch ? null : b[i], ease(clamp(p * 1.6 - (n - 1 - i) * 0.15))))}</span>;
+/** 独立节选只加载出镜线路，但应沿用整片预排的视口、站名与终点牌位置。 */
+export type BusLayout = {
+  minimapCenter: {x: number; y: number};
+  minimapBounds: [number, number, number, number];
+  badgeSlots: {keys: string[]; slot: TerminalBadgeSlot}[];
+  labelOffsets: Record<string, LabelOffset>;
 };
-
-const Panel: React.FC<{ w: number; h: number; cut: number; children: React.ReactNode }> = ({ w, h, cut, children }) => (
-  <div style={{ width: w, height: h, background: 'rgba(252,248,240,0.93)', clipPath: `polygon(0 0,100% 0,calc(100% - ${cut}px) 100%,0 100%)`, display: 'flex', alignItems: 'center', paddingLeft: 26, boxSizing: 'border-box', gap: 8 }}>
-    {children}
-  </div>
-);
-
-export type BusProps = { mode: 'full' | 'clip'; probe?: boolean }; // probe：只算镜头并记日志、不画画面（镜头抖动自查用，几分钟跑完整片）
+export type BusProps = { mode: 'full' | 'clip'; probe?: boolean; layout?: BusLayout }; // probe：只算镜头并记日志
 const FOLLOW_MPP = 2.4; // 跟线头时的镜头远近（米/像素）
 
 export const scheduleFor = (mode: BusProps['mode']) =>
@@ -383,7 +298,7 @@ const SOURCES: [string, string][] = [
   ['说明', '标"约"的年份为推估，"≤"表示最迟这一年已存在；远景部分为预测线路走向，不代表官方规划'],
 ];
 
-export const BusDraft: React.FC<BusProps> = ({ mode, probe }) => {
+export const BusDraft: React.FC<BusProps> = ({ mode, probe, layout }) => {
   const f = useCurrentFrame();
   const d = useBusData();
   const events: Ev[] = mode === 'clip' ? CLIP_EVENTS : EVENTS;
@@ -394,8 +309,11 @@ export const BusDraft: React.FC<BusProps> = ({ mode, probe }) => {
   const credAt = finalAt + T_NET, fut0 = credAt + T_CRED, fut1 = fut0 + T_TITLE, fut2 = fut1 + T_F1, fut3 = fut2 + T_F2, endAt = fut3 + T_F3;
   const cur = useMemo(() => (d ? currentIds(d.lines) : []), [d]);
   const curSet = useMemo(() => new Set(mode === 'clip' ? [] : cur), [cur, mode]);
-  const badgePlan = useMemo(() => d ? planTerminalBadges(d.lines, mode === 'clip' ? {} : d.st.stations, S, curSet, d.rail.stations)
-    : new Map<string, TerminalBadgeSlot>(), [d, S, curSet, mode]);
+  const badgePlan = useMemo(() => {
+    if (layout) return new Map(layout.badgeSlots.flatMap(({keys, slot}) => keys.map(key => [key, slot] as const)));
+    return d ? planTerminalBadges(d.lines, mode === 'clip' ? {} : d.st.stations, S, curSet, d.rail.stations)
+      : new Map<string, TerminalBadgeSlot>();
+  }, [d, S, curSet, mode, layout]);
   // 每个事件画完后的全貌镜头
   const evFit = useMemo(() => {
     if (!d) return [] as Cam[];
@@ -443,7 +361,7 @@ export const BusDraft: React.FC<BusProps> = ({ mode, probe }) => {
     const sx: number[] = [], sy: number[] = [];
     for (const id of cur) { const L = d.lines[id]; for (const st of L.stops) { sx.push(L.pts[st.i][0]); sy.push(L.pts[st.i][1]); } }
     sx.sort((a, b) => a - b); sy.sort((a, b) => a - b);
-    const c = { x: sx[sx.length >> 1] ?? 0, y: sy[sy.length >> 1] ?? 0 };
+    const c = layout?.minimapCenter ?? { x: sx[sx.length >> 1] ?? 0, y: sy[sy.length >> 1] ?? 0 };
     const R0 = 2500, G = 0.55;
     const warp = (p: readonly number[]): [number, number] => {
       const dx = p[0] - c.x, dy = p[1] - c.y, r = Math.hypot(dx, dy);
@@ -479,6 +397,7 @@ export const BusDraft: React.FC<BusProps> = ({ mode, probe }) => {
     }
     let full = [Infinity, -Infinity, Infinity, -Infinity];
     for (const id of cur) if (pts[id]?.length) full = uni(full, bb(pts[id]));
+    if (layout) full = layout.minimapBounds;
     const futL = [d.future.relocate.pts, d.future.metro1.pts, d.future.tour1.pts, d.rail.maglev].map((P) => wl(P as [number, number][], 3));
     let futB = full; for (const P of futL) futB = uni(futB, bb(P));
     const fullV = fitV(full), futV = fitV(futB);
@@ -550,7 +469,7 @@ export const BusDraft: React.FC<BusProps> = ({ mode, probe }) => {
       V[ff * 3] = v[0]; V[ff * 3 + 1] = v[1]; V[ff * 3 + 2] = v[2];
     }
     return { c, warp, pts, sm, rails, futL, V };
-  }, [d, S, cur, introEnd, finalAt, fut0]);
+  }, [d, S, cur, introEnd, finalAt, fut0, layout]);
   // 在原线上改：每对新旧版本的差异掩膜和镜头（框住收回段和长出段）
   const morphs = useMemo(() => {
     const out: Record<string, { from: string; nx: Float64Array; nmax: number; ox: Float64Array; omax: number; cam: Cam; run: number[]; nruns: { a: number; b: number; max: number; t0: number; t1: number; sec?: number }[]; oruns: { a: number; b: number; max: number; sec: number }[]; scams: Cam[]; stopShots: Cam[]; stopTravel: number; stopHold: number }> = {};
@@ -735,6 +654,7 @@ export const BusDraft: React.FC<BusProps> = ({ mode, probe }) => {
     return m;
   }, [d, S, events, mode, finalAt]);
   const stationLabelPlan = useMemo(() => {
+    if (layout) return new Map(Object.entries(layout.labelOffsets));
     if (!d) return null;
     const symbols = (Object.keys(RAIL_STATION) as (keyof typeof RAIL_STATION)[]).map(kind => {
       const [x, y] = d.rail.stations[RAIL_STATION[kind]];
@@ -745,7 +665,7 @@ export const BusDraft: React.FC<BusProps> = ({ mode, probe }) => {
       symbols.push([x0 / LABEL_MPP, -y1 / LABEL_MPP, x1 / LABEL_MPP, -y0 / LABEL_MPP]);
     }
     return planStationLabels(d.lines, d.st.stations, symbols);
-  }, [d, badgePlan]);
+  }, [d, badgePlan, layout]);
   if (!d) return <AbsoluteFill style={{ background: PAPER }} />;
   const { lines } = d;
 
@@ -2053,13 +1973,6 @@ export const BusDraft: React.FC<BusProps> = ({ mode, probe }) => {
   const ev = events[k];
   const inTimeline = f >= introEnd;
   const dateStr = f < introEnd ? '2026+' : f >= fut0 ? '远景' : f >= finalAt ? '2026' : ev.date;
-  // 年份前缀："约"是推估年份，"≤"是最迟这一年已经存在
-  const approx = dateStr.startsWith('约') || dateStr.startsWith('≤');
-  const pre = approx ? dateStr[0] : '';
-  const ds = dateStr.replace(/^[约≤]/, '');
-  const year = ds.slice(0, 4);
-  const monthDay = (date: string) => date.length > 4 && !date.endsWith('年后') ? date.slice(5) : '';
-  const md = monthDay(ds);
   // 数字滚动：最近一次换日期的帧、换之前的日期，滚 24 帧
   const dateAtF = (ff: number) => {
     if (ff < introEnd) return '2026+';
@@ -2071,8 +1984,6 @@ export const BusDraft: React.FC<BusProps> = ({ mode, probe }) => {
   };
   const dChg = f < introEnd ? -1e9 : f >= fut0 ? fut0 : f >= finalAt ? finalAt : Math.max(introEnd, S.start[k]);
   const rollP = clamp((f - dChg) / 24);
-  const pds = dateAtF(dChg - 1).replace(/^[约≤]/, '');
-  const pYear = pds.slice(0, 4), pMd = monthDay(pds);
   const tf = f - S.start[k];
   const EVD = S.dur[k];
   // 打字机：旧字 8 帧删完，新字每帧 1.5 个
@@ -2299,44 +2210,14 @@ export const BusDraft: React.FC<BusProps> = ({ mode, probe }) => {
 
       {/* 事件条 */}
       {inTimeline || f >= finalAt ? (
-        <div style={{ position: 'absolute', left: 24, top: 24, height: 72, display: 'flex', alignItems: 'center', gap: 16, padding: '0 28px 0 10px', borderRadius: 16, background: 'rgba(252,248,240,0.92)', boxShadow: '0 2px 12px rgba(60,40,20,0.10)', opacity: 1 - endFade }}>
-          <div style={{ minWidth: 96, height: 54, borderRadius: 10, background: badge.c, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: NUM, fontWeight: 800, fontSize: badge.b.length > 2 ? 24 : 32, padding: '0 10px' }}>{badge.b}</div>
-          <div style={{ fontFamily: ZH, fontSize: 27, fontWeight: 700, color: INK, minWidth: 40, display: 'flex', alignItems: 'baseline', gap: 14, whiteSpace: 'nowrap' }}>
-            <span>{typed.split('｜')[0]}</span>
-            {typed.includes('｜') && <span style={{ fontSize: 21, fontWeight: 500, color: '#7a6f62', letterSpacing: 1 }}>{typed.split('｜')[1].replace(/—/g, ' — ')}</span>}
-          </div>
-          {vehTag && <div style={{ height: 36, borderRadius: 8, background: badge.c, color: '#fff', display: 'flex', alignItems: 'center', fontFamily: ZH, fontWeight: 800, fontSize: 19, padding: '0 12px', opacity: vehOp, transform: `translateX(${(1 - vehOp) * -8}px)` }}>{vehTag}</div>}
-        </div>
+        <EventBanner badge={badge} typed={typed} opacity={1-endFade} vehTag={vehTag} vehOp={vehOp} />
       ) : null}
 
       {/* 左侧数据面板 */}
-      <div style={{ position: 'absolute', left: 0, top: 380, display: 'flex', flexDirection: 'column', gap: 10, opacity: panelOp }}>
-        <Panel w={300} h={74} cut={30}>
-          <span style={{ fontFamily: NUM, fontWeight: 800, fontSize: 50, color: INK }}>{km.toFixed(1)}</span>
-          <span style={{ fontFamily: NUM, fontSize: 22, color: INK }}>km</span>
-        </Panel>
-        <Panel w={230} h={56} cut={24}>
-          <span style={{ fontFamily: NUM, fontWeight: 800, fontSize: 36, color: INK }}>{lineCount}</span>
-          <span style={{ fontFamily: ZH, fontSize: 17, color: '#6b6156' }}>条线路</span>
-        </Panel>
-        <Panel w={410} h={132} cut={44}>
-          {approx && <span style={{ fontFamily: ZH, fontWeight: 900, fontSize: 30, color: '#9a3b2a' }}>{pre}</span>}
-          <Roll v={year} prev={pYear} p={rollP} style={{ fontFamily: NUM, fontWeight: 800, fontSize: 112, color: INK, letterSpacing: -2 }} />
-          <span style={{ fontFamily: ZH, fontWeight: 900, fontSize: 28, color: INK, alignSelf: 'flex-start', marginTop: 22 }}>{dateStr.endsWith('+') ? '+' : dateStr === '远景' ? '' : dateStr.endsWith('年后') ? '年后' : '年'}</span>
-        </Panel>
-        {(md || (pMd && rollP < 1)) && (
-          <div style={{ opacity: md ? (pMd ? 1 : ease(rollP)) : 1 - ease(rollP) }}>
-            <Panel w={250} h={66} cut={28}>
-              <Roll v={md || pMd} prev={md ? pMd || md : pMd} p={md ? rollP : 1} style={{ fontFamily: NUM, fontWeight: 800, fontSize: 46, color: INK }} />
-            </Panel>
-          </div>
-        )}
-      </div>
+      <StatsPanel km={km} lineCount={lineCount} panelOp={panelOp} dateStr={dateStr} previous={dateAtF(dChg - 1)} rollP={rollP} />
 
       {/* 右上缩略图 */}
-      <div style={{ position: 'absolute', right: 24, top: 24, width: 300, height: 230, borderRadius: 18, background: 'rgba(252,248,240,0.92)', boxShadow: '0 2px 12px rgba(60,40,20,0.10)', overflow: 'hidden', opacity: f < introEnd ? 0 : clamp((f - introEnd - 10) / 20) * (1 - credIn) * (1 - endFade) }}>
-        <svg width={MMW} height={MMH}>{mmNodes}</svg>
-      </div>
+      <OverviewBox opacity={f < introEnd ? 0 : clamp((f - introEnd - 10) / 20) * (1 - credIn) * (1 - endFade)}>{mmNodes}</OverviewBox>
 
       {/* 冷知识字幕 */}
       {inTimeline && f < finalAt && ev.note && tf > 40 && (
@@ -2348,14 +2229,7 @@ export const BusDraft: React.FC<BusProps> = ({ mode, probe }) => {
       )}
 
       {/* 底部徽标条 */}
-      <div style={{ position: 'absolute', left: 24, right: 24, bottom: 18, height: 64, borderRadius: 14, background: 'rgba(252,248,240,0.94)', display: 'flex', alignItems: 'center', gap: 6, padding: '0 14px', boxShadow: '0 2px 12px rgba(60,40,20,0.10)', opacity: panelOp }}>
-        {chips.map(([l, c]) => (
-          // 线路号下面写里程（照设计稿 B，徽标下面显示里程）
-          <div key={l} style={{ minWidth: 48, height: 50, borderRadius: 8, background: c, color: '#fff', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', fontFamily: NUM, fontWeight: 800, padding: '0 6px', lineHeight: 1 }}>
-            <div style={{ fontSize: l.length > 3 ? 14 : 20 }}>{l}</div>
-            <div style={{ fontSize: 11, fontWeight: 600, opacity: 0.9, marginTop: 3 }}>{(labelKm.get(l) ?? 0).toFixed(1)}</div>
-          </div>
-        ))}
+      <RouteBar chips={chips} labelKm={labelKm} opacity={panelOp}>
         {(['jiaoliu', 'hsr', 'airport', 'maglev'] as const).some((rl) => S.railAt[rl] !== undefined && f >= S.railAt[rl] + 20 && f >= introEnd) && <div style={{ width: 1, height: 40, background: '#e0d7c8', margin: '0 8px' }} />}
         {/* 远景段画出来的轨道线也进线路栏（） */}
         {mode !== 'clip' && ([[fut2 + MV_M, '轨1', '#0097a7'], [fut3 + MV_T, '旅1', '#8b5a2b']] as [number, string, string][]).filter(([t0]) => f >= t0).map(([, l, c]) => (
@@ -2372,7 +2246,7 @@ export const BusDraft: React.FC<BusProps> = ({ mode, probe }) => {
             <svg width={28} height={28} viewBox="0 0 24 24">{rl === 'airport' ? <path d={PLANE} fill="#fff" /> : <path d={RAIL_STYLE[rl].glyph} fill="none" stroke="#fff" strokeWidth={2} />}</svg>
           </div>
         ))}
-      </div>
+      </RouteBar>
       {/* 专线单独一行，在徽标条上方、向左靠（现行全网时一行放不下） */}
       {zchips.length > 0 && (
         <div style={{ position: 'absolute', left: 24, bottom: 90, height: 56, borderRadius: 12, background: 'rgba(252,248,240,0.94)', display: 'flex', alignItems: 'center', gap: 6, padding: '0 10px', boxShadow: '0 2px 12px rgba(60,40,20,0.10)', opacity: panelOp }}>

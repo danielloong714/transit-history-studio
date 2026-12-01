@@ -1,6 +1,6 @@
 // 线路数据：public/lines.json（tools/export_video_data.py 导出）。坐标是米，x 向东、y 向北，原点 109.70E 28.27N。
 import { useEffect, useState } from 'react';
-import { continueRender, delayRender, staticFile } from 'remotion';
+import { cancelRender, continueRender, delayRender, staticFile } from 'remotion';
 
 export type Seg = [number, number, string[], number]; // [起, 止, 同走线路(按左右顺序), 参照方向符号]
 export type Stop = { name: string; raw: string; i: number; hist: { name: string; until?: string }[]; sid?: number; ax?: number; ay?: number; implied?: boolean };
@@ -79,18 +79,28 @@ export type StChange = { id: string; y: number; k: string; t: 'rename' | 'move' 
 export type StHist = { stations: Record<string, StYear>; changes: StChange[] };
 let cache: { lines: Lines; core: Basemap; wide: Basemap; coreLv: Basemap[]; wideLv: Basemap[]; rail: Rail; future: Future; st: StHist } | null = null;
 
+async function readAsset(file: string) {
+  try {
+    const response = await fetch(staticFile(file));
+    if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`);
+    return await response.json();
+  } catch (error) {
+    throw new Error(`无法加载 ${file}，请核对 Remotion 的 public 目录及 JSON 文件：${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 export const useBusData = () => {
   const [d, setD] = useState(cache);
   const [handle] = useState(() => (cache ? null : delayRender('加载线路数据')));
   useEffect(() => {
-    if (cache) return;
+    if (cache) {
+      setD(cache);
+      if (handle !== null) continueRender(handle);
+      return;
+    }
     Promise.all([
-      fetch(staticFile('lines.json')).then((r) => r.json()),
-      fetch(staticFile('basemap/core_levels.json')).then((r) => r.json()),
-      fetch(staticFile('basemap/region_levels.json')).then((r) => r.json()),
-      fetch(staticFile('rail.json')).then((r) => r.json()),
-      fetch(staticFile('future.json')).then((r) => r.json()),
-      fetch(staticFile('stations.json')).then((r) => r.json()).catch(() => ({ stations: {}, changes: [] })),
+      readAsset('lines.json'), readAsset('basemap/core_levels.json'), readAsset('basemap/region_levels.json'),
+      readAsset('rail.json'), readAsset('future.json'), readAsset('stations.json'),
     ]).then(([raw, coreLv, wideLv, rail, future, st]) => {
       const lines: Lines = {};
       for (const [id, v] of Object.entries(raw as Record<string, LineV>)) {
@@ -114,7 +124,7 @@ export const useBusData = () => {
       cache = { lines, core: cl[0], wide: wl[0], coreLv: cl, wideLv: wl, rail, future, st: st as StHist };
       setD(cache);
       if (handle !== null) continueRender(handle);
-    });
+    }).catch((error: Error) => cancelRender(error));
   }, [handle]);
   return d;
 };
