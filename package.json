@@ -15,7 +15,9 @@
     "render:schematic": "remotion render src/schematic.ts TransitHistory out/schematic.mp4",
     "studio:city": "remotion studio src/city/index.tsx",
     "render:city": "remotion render src/city/index.tsx FilmCity out/my-city.mp4",
-    "still:city": "remotion still src/city/index.tsx FilmCity out/my-city.png"
+    "still:city": "remotion still src/city/index.tsx FilmCity out/my-city.png",
+    "build:city": "node scripts/build-city.mjs",
+    "preview:city": "node scripts/preview-city.mjs"
   },
   "dependencies": {
     "@remotion/cli": "4.0.530",

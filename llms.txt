@@ -1,0 +1,24 @@
+# transit-history-studio
+
+> 用 Remotion 把一座城市的公交线网发展史做成动画：线头沿真实道路生长、镜头跟拍、年份和里程面板、线路徽标。附《吉首公交发展史》正片源码、自动建城脚本和中文教程。
+
+AI 代理请先读 AGENTS.md（操作手册），默认按其中「路线 A」做：查资料 → 写说明文件 → `npm run build:city` → `npm run preview:city` 检查 → `npm run render:city` 出片。
+
+## 代理必读
+
+- [AGENTS.md](AGENTS.md)：给 AI 代理的操作手册，九步流程、质量标准、禁止事项
+- [docs/spec-format.md](docs/spec-format.md)：建城说明文件的格式
+- [examples/jishou-osm](examples/jishou-osm/)：完整的小例子（说明文件、生成结果、检查报告）
+
+## 工具
+
+- [scripts/build-city.mjs](scripts/build-city.mjs)：说明文件 → city.json（OpenStreetMap 道路、ESA WorldCover 底色、沿路连站、帧数、站名摆位）
+- [scripts/preview-city.mjs](scripts/preview-city.mjs)：每个事件渲两张静帧，出片前检查
+- [src/city/FilmCity.tsx](src/city/FilmCity.tsx)：换城模板的画面组件
+
+## 教程
+
+- [README.md](README.md)：项目介绍、快速开始、流程图、课程目录
+- [docs/00-overview.md](docs/00-overview.md) 到 [docs/11-lessons.md](docs/11-lessons.md)：从资料考证到发布的完整课程
+- [docs/faq.md](docs/faq.md)：常见问题
+- [docs/licensing.md](docs/licensing.md)：素材与授权

@@ -68,11 +68,33 @@ export function prepareCity(city: City) {
     const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
     const mpp = Math.max(1.1,(x1-x0)/1200,(y1-y0)/720);
     const camera: Cam = {x:(x0+x1)/2-115*mpp, y:(y0+y1)/2-25*mpp, mpp};
-    return {...event, calls, start, length, distances, camera, drawFrames:Math.floor(0.72*frames)};
+    // 线长到一次框不下（全景要拉到每像素 4 米以外）时，画线期间镜头跟着线头走，画完再拉远看全线
+    const follow = mpp > FOLLOW_TRIGGER;
+    return {...event, calls, start, length, distances, camera, follow, drawFrames:Math.floor(0.72*frames)};
   });
   return {events, duration};
 }
 export type Leg = ReturnType<typeof prepareCity>['events'][number];
+
+export const FOLLOW_TRIGGER = 4;   // 全景镜头远于每像素 4 米就改成跟拍
+export const FOLLOW_MPP = 3;       // 跟拍时的镜头远近
+
+/** 线头在某一帧的位置（画线开始前在起点，画完在终点）。 */
+export function headPoint(leg: Leg, frame: number): Point {
+  const pts = visiblePath(leg, frame).points;
+  return pts[pts.length-1];
+}
+
+/** 跟拍镜头：线头位置前后各取 18 帧做平均，拐弯时镜头不急转。 */
+export function followCamera(leg: Leg, frame: number): Cam {
+  let x = 0, y = 0, n = 0;
+  for (let o = -18; o <= 18; o += 6) {
+    const f = Math.max(leg.start, Math.min(leg.start+leg.drawFrames, frame+o));
+    const [hx, hy] = headPoint(leg, f);
+    x += hx; y += hy; n++;
+  }
+  return {x: x/n - 100*FOLLOW_MPP, y: y/n - 25*FOLLOW_MPP, mpp: FOLLOW_MPP};
+}
 
 export function visiblePath(leg: Leg, frame: number) {
   const travelled = leg.length*clamp((frame-leg.start)/leg.drawFrames);

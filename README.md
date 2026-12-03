@@ -16,12 +16,31 @@
 | 线路版本 | 69 个：44 次整条新画，25 次在原线上改线、延长或缩短 |
 | 站史 | 429 个站，记录 74 次改名、16 处撤站、6 处挪位 |
 
+## 交给 AI 代理
+
+把仓库地址交给 Codex、Claude Code、WorkBuddy 这类 AI 代理，对它说：
+
+```text
+克隆 https://github.com/danielloong714/transit-history-studio ，按仓库里的 AGENTS.md，给<城市>做一部公交发展史短片，先做<哪几条线>。
+```
+
+代理会照 [AGENTS.md](AGENTS.md) 的九步来做：
+
+1. 查资料，写资料表。
+2. 写说明文件。
+3. 用自动建城脚本从 OpenStreetMap 取道路、从卫星数据取底色，沿真实道路把站连成线。
+4. 逐张检查静帧。
+5. 出片。
+
+不用手画地图，也不用手填坐标。
+
 ## 你可以用它做什么
 
 | 你想 | 从这里开始 | 大概要多久 |
 | --- | --- | --- |
 | 先看看效果 | 下面的「快速开始」，渲染 10 秒正片节选 | 5 分钟 |
-| 做自己城市的公交史 | [换一座城市](docs/10-new-city.md)：改一份 JSON 就能出片 | 半天到一天 |
+| 让 AI 代理替你做 | 上面「交给 AI 代理」那句话 | 看资料好不好找 |
+| 自己做城市的公交史 | [换一座城市](docs/10-new-city.md)：写一份说明文件，脚本自动取道路和底图 | 半天到一天 |
 | 弄懂吉首整片是怎么做的 | [00 总览](docs/00-overview.md)，再按课程目录往下读 | 看你需要多深 |
 
 ## 快速开始
@@ -68,15 +87,16 @@ flowchart LR
 ## 仓库里有什么
 
 ```text
+AGENTS.md              给 AI 代理的操作手册（CLAUDE.md、llms.txt 指向它）
 src/                   可运行入口：正片节选、换城模板（FilmCity）、旧版示意练习
 public/                节选用的局部底图和线路数据，附来源与署名（SOURCES.md）
-examples/              换城 JSON 样例：清溪（虚构城市）、吉首节选、入门练习
+examples/              样例：自动建城的吉首 1 路（jishou-osm）、清溪（虚构城市）、吉首节选、入门练习
 production/jishou/     吉首正片的源码
   video/src/bus/       Remotion 画面：事件表、排期、线路状态、画面、字位、镜头
   tools/               Python 数据管线：车道、导出、站史、底图、三项自查
   reference/           正片的逐事件帧号表和画线版本表
 docs/                  教程 00–11、常见问题、素材与授权、图片
-scripts/               从整片数据截取节选的脚本
+scripts/               自动建城（build-city）、静帧预览（preview-city）、从整片数据截取节选
 ```
 
 ## 课程目录
@@ -96,7 +116,7 @@ scripts/               从整片数据截取节选的脚本
 | [10 换一座城市](docs/10-new-city.md) | 用模板做自己城市的公交史 |
 | [11 吉首踩过的坑](docs/11-lessons.md) | 15 个真实问题：现象、原因、解法、代码位置 |
 
-另有[常见问题](docs/faq.md)、[素材与授权](docs/licensing.md)和[旧版站序示意练习](docs/appendix-schematic.md)（`npm run studio:schematic` 打开）。
+另有[建城说明文件格式](docs/spec-format.md)、[常见问题](docs/faq.md)、[素材与授权](docs/licensing.md)和[旧版站序示意练习](docs/appendix-schematic.md)（`npm run studio:schematic` 打开）。
 
 ## 许可与署名
 

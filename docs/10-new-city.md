@@ -4,7 +4,7 @@
 
 | 路线 | 适合 | 工作量 |
 | --- | --- | --- |
-| **用模板**（`FilmCity`） | 几条线的首开和延伸，几十秒到几分钟的短片 | 半天到一天，只改一份 JSON |
+| **用模板**（`FilmCity`） | 几条线的首开和延伸，几十秒到几分钟的短片 | 半天到一天：写一份说明文件，脚本自动生成地图和线路 |
 | **迁移吉首正片工程** | 带站史（改名、迁站、撤站）、几十条线、同路多线排车道的长片 | 按 01 到 09 章完整走一遍数据管线 |
 
 建议先用模板做一段短片，跑通「资料 → 事件 → 画面」，再决定要不要做长片。
@@ -15,7 +15,46 @@
 
 ![换城入口实际导出的清溪示例](media/film-city.jpg)
 
-### 先跑通示例
+### 用自动建城脚本（推荐）
+
+只写「哪些站、在哪、每个事件按什么顺序停哪些站」，道路、底图、帧数、站名位置都由 [build-city.mjs](../scripts/build-city.mjs) 生成：
+
+1. 照着示例新建说明文件：
+
+   ```sh
+   mkdir -p my-city/qingxi
+   cp examples/jishou-osm/jishou.spec.json my-city/qingxi/qingxi.spec.json
+   ```
+
+2. 按 [建城说明文件格式](spec-format.md) 改站点和事件：站点写经纬度（国内地图上取的写 `"coords": "gcj02"`），事件按时间排，`stops` 按行车顺序写站号。
+3. 生成，读检查报告：
+
+   ```sh
+   npm run build:city -- my-city/qingxi/qingxi.spec.json
+   ```
+
+   脚本会从 OpenStreetMap 取道路、水系和地块，从 ESA WorldCover 卫星数据取林地和城区底色，沿真实路网把相邻两站连起来，站点吸附到路上，按每帧 16 米算帧数。报告 `qingxi.report.md` 列出每个站被挪了多远、哪里可能绕路、哪些站名放不下。
+4. 每个事件渲两张静帧，逐张检查：
+
+   ```sh
+   npm run preview:city -- my-city/qingxi/qingxi.json
+   ```
+
+5. 出整片：
+
+   ```sh
+   npx remotion render src/city/index.tsx FilmCity out/qingxi.mp4 --props=my-city/qingxi/qingxi.json
+   ```
+
+线比较长、一个画面框不下时，镜头会自动跟着线头走，画完再拉远看全线，和吉首正片一样。
+
+示例 [examples/jishou-osm](../examples/jishou-osm/) 是吉首 1 路 1975 年开行和 1978 年后北延，用这个流程生成，可以直接渲染对照。
+
+### 也可以直接改 JSON
+
+不想用脚本，或者要做虚构的城市，可以直接写 `FilmCity` 的 JSON。
+
+#### 先跑通示例
 
 在仓库根目录运行（Windows PowerShell 把第一行换成 `Copy-Item examples/film-city/city.json my-city.json`）：
 
@@ -24,7 +63,7 @@ cp examples/film-city/city.json my-city.json
 npm run studio:city -- --props=my-city.json
 ```
 
-### 一步一步换成自己的城市
+#### 一步一步换成自己的城市
 
 1. **城市名和第一个事件**：把 `city` 改成你的城市名，它会出现在左下角的说明栏。找到第一个事件，把 `text` 改成你的开线说明，`color` 换成线路的代表色。先确认事件条和生长中的线一起变了。
 2. **站点**：改 `stations` 里每个站的 `name`，每个站保留一个唯一的 `id`。事件的 `stops` 里写的是站号；显示名可以单独改。`dx`、`dy` 按屏幕像素调整站名相对站标的偏移，镜头移动时这个偏移保持不变。
@@ -37,7 +76,7 @@ npm run still:city -- --props=my-city.json --frame=80
 npm run render:city -- --props=my-city.json
 ```
 
-### 换底图
+#### 换底图
 
 - **矢量底图**：`map.roads` 是道路折线，`map.land` 是填色的多边形，坐标和线路一样用米。道路用 `arterial`、`street` 区分主次；地块用 `wood`、`park`、`water`、`block` 表示林地、公园、水体和建筑街区。把自己城市的道路先换算到同一套坐标里，再写进 JSON。
 - **真实瓦片**：有权使用的底图，可以按正片的瓦片格式提供（字段见 [data.ts](../production/jishou/video/src/bus/data.ts)）。把各级描述按从细到粗填进 `map.levels`，每级写 `dir, x0, y1, mpp, tile, cols, rows`；PNG 放在 `public/basemap/<dir>/<行>_<列>.png`；`map.credit` 写署名。只用瓦片时，把 `map.land` 和 `map.roads` 设成空数组。瓦片怎么画、怎么做金字塔见 [02 章](02-map-and-coords.md)。

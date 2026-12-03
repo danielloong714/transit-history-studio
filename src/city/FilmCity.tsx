@@ -3,7 +3,7 @@ import {AbsoluteFill, useCurrentFrame} from 'remotion';
 import {EventBanner, StatsPanel, OverviewBox, RouteBar} from '../../production/jishou/video/src/bus/filmHud';
 import {lerpCam, Pyramid} from '../../production/jishou/video/src/bus/filmMap';
 import {W, H, INK, LW, PAPER, ROAD, ZH, clamp, ceas} from '../../production/jishou/video/src/bus/filmStyle';
-import {prepareCity, visiblePath, type City, type Point} from './model';
+import {followCamera, prepareCity, visiblePath, type City, type Point} from './model';
 
 const path = (points: Point[]) => points.map(([x,y],i) => (i ? 'L':'M') + x + ' ' + y).join(' ');
 const landColor: Record<string,string> = {park:'#8fd79a', water:'#8fcbd1', block:'#ece5d8', wood:'#e6ecdc'};
@@ -17,7 +17,11 @@ export const FilmCity: React.FC<City> = city => {
   const previous = seen[Math.max(0,seen.length-2)];
   const elapsed = frame-event.start;
   const p = ceas(clamp(elapsed/Math.min(30,event.frames/3)));
-  const cam = lerpCam(previous.camera,event.camera,p);
+  // 长线跟拍：先用 30 帧推到线头，画线期间跟着线头，画完用 40 帧拉远到全线
+  const cam = !event.follow ? lerpCam(previous.camera,event.camera,p)
+    : elapsed < 30 ? lerpCam(previous.camera, followCamera(event, frame), ceas(clamp(elapsed/30)))
+    : elapsed < event.drawFrames ? followCamera(event, frame)
+    : lerpCam(followCamera(event, event.start+event.drawFrames), event.camera, ceas(clamp((elapsed-event.drawFrames)/40)));
   const project = ([x,y]:Point) => [(x-cam.x)/cam.mpp+W/2,(cam.y-y)/cam.mpp+H/2];
   const worldTransform = `translate(${W/2-cam.x/cam.mpp} ${H/2+cam.y/cam.mpp}) scale(${1/cam.mpp} ${-1/cam.mpp})`;
   const drawn = seen.map(leg => ({leg, ...visiblePath(leg,frame)}));
