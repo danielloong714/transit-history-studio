@@ -1,67 +1,139 @@
-# 吉首正片制作源码
+# 吉首正片源码
 
-这里保存站史版修订稿的实际画面组件、时间轴、预计算的镜头与字位参数，以及数据导出和验收工具。正式合成为 1920×1080、30 fps、80,807 帧。仓库首页的 10 秒北延节选直接调用本目录的 BusDraft，随仓附有它所需的局部地图和数据。[播放正片](https://www.bilibili.com/video/BV1jT1xzYEV5/) · [可运行的正片节选](../../README.md)
+这里是《吉首公交发展史》站史版定稿的全部画面代码、数据管线和自查工具。正式合成为 1920×1080、30 帧/秒、80,807 帧。仓库首页的 10 秒节选直接调用这里的 `BusDraft`。
 
-| 想研究的画面 | 实际代码 |
+[播放正片](https://www.bilibili.com/video/BV1jT1xzYEV5/) · [成片总览](../../docs/00-overview.md) · [可运行的节选](../../README.md)
+
+下面按「从资料到成片」的顺序列出每个文件做什么、读什么、写什么，以及对应教程的哪一章。
+
+## 数据管线（`tools/`）
+
+所有 Python 脚本都在本目录（`production/jishou`）下运行。下表的路径都相对于本目录。
+
+### 1. 地图数据（[02 章](../../docs/02-map-and-coords.md)）
+
+| 脚本 | 读 | 写 |
+| --- | --- | --- |
+| [fetch_osm.py](tools/fetch_osm.py) | Overpass 接口（城区范围） | `data/osm/<要素>.json` |
+| [extract_region.py](tools/extract_region.py) | `data/region/hunan-latest.osm.pbf`（Geofabrik 省级数据包） | `data/region/osm/<要素>.json` |
+| [fetch_overture.py](tools/fetch_overture.py) | Overture Maps 云端数据 | `data/overture/<要素>.geojson` |
+| [fetch_worldcover.py](tools/fetch_worldcover.py) | ESA WorldCover 云端栅格 | `data/worldcover/jishou.tif`；加 `--region` 写 `data/region/worldcover.tif` |
+
+### 2. 底图（[02 章](../../docs/02-map-and-coords.md)）
+
+| 脚本 | 读 | 写 |
+| --- | --- | --- |
+| [render_basemap.py](tools/render_basemap.py) | 上一步的 OSM、Overture、WorldCover，`data/osm_patch/roads.json`（手工补的路） | `video/public/basemap/<层>/<行>_<列>.png`、`<层>.json` |
+| [basemap_pyramid.py](tools/basemap_pyramid.py) | 上一步的瓦片 | `<层>_<k>/` 缩小级、`<层>_levels.json`；`render_basemap.py` 会自动调用 |
+
+### 3. 铁路和磁浮（[03 章](../../docs/03-routes.md)、[11 章](../../docs/11-lessons.md)）
+
+| 脚本 | 读 | 写 |
+| --- | --- | --- |
+| [export_rail.py](tools/export_rail.py) | `data/region/osm/rail.json`、`data/lines/anchors.json` | `video/public/rail.json` |
+| [smooth_maglev.py](tools/smooth_maglev.py) | `video/public/rail.json` | 平滑后的磁浮线写回 `rail.json`，长度写进 `video/src/bus/futlens.json` |
+
+### 4. 线路走向（[03 章](../../docs/03-routes.md)）
+
+| 脚本 | 读 | 写 |
+| --- | --- | --- |
+| [match_roads.py](tools/match_roads.py) | `data/lines/routes.json`（各线路版本的站序和折线）、`data/osm/roads.json` | `data/lines/matched.json` |
+| [fix_offroad.py](tools/fix_offroad.py) | `matched.json`、四县市路网、`data/osm_patch/roads.json` | 修好的 `matched.json`（先备份）、`out/qa/offroad.txt` |
+| [updown.py](tools/updown.py) | `matched.json` | `data/lines/updown.json`（上下行分走段） |
+| [route_audit.py](tools/route_audit.py) | `matched.json`、`routes.json`、`data/osm/roads.json` | `out/audit/report.md` 和核对图 |
+
+[aizhai_road.py](tools/aizhai_road.py)（矮寨盘山段）和 [community3_road.py](tools/community3_road.py)（社区巴士 3 号线折返）由导出脚本调用，不用单独跑。
+
+### 5. 车道（[04 章](../../docs/04-lanes.md)）
+
+| 脚本 | 读 | 写 |
+| --- | --- | --- |
+| [bundle_offsets.py](tools/bundle_offsets.py) | `matched.json`、`routes.json`、`updown.json` | `data/lines/bundled_all.json`（每段路上哪些线在什么时候同走、车道号） |
+
+[green_tracks.py](tools/green_tracks.py)（专线共用绿轨）由导出脚本调用。
+
+### 6. 站史与导出（[01 章](../../docs/01-research.md)、[05 章](../../docs/05-stations.md)、[06 章](../../docs/06-timeline-camera.md)）
+
+| 脚本 | 读 | 写 |
+| --- | --- | --- |
+| [export_video_data.py](tools/export_video_data.py) | `bundled_all.json`、`routes.json`、`updown.json`、`data/lines/station_history.json` 等 | `video/public/lines.json`、`stations.json`，以及 `video/src/bus/` 下的 `lens.json`、`morph.json`、`morphsec.json`、`stchg.json`、`camhint.json` |
+| [history_stops.py](tools/history_stops.py) | `station_history.json`，事件表（经 [dump_events.ts](tools/dump_events.ts) 读 `timeline.ts`） | 由导出脚本调用：按年份重建每条线的站点 |
+| [make_camhint.py](tools/make_camhint.py) | 导出结果 | `video/src/bus/camhint.json`（镜头落点），导出脚本最后自动调用 |
+| [similar_names.py](tools/similar_names.py) | `video/public/lines.json`、`data/lines/station_names.json` | `data/lines/similar_names.json`、`out/qa/similar_names.md`。先导出一次，跑它，再导出一次 |
+
+[geom.py](tools/geom.py) 是共用的几何工具：圆角、磨急弯、法线。
+
+### 7. 自查（[08 章](../../docs/08-qa-and-render.md)）
+
+| 脚本 | 读 | 写 |
+| --- | --- | --- |
+| [qa_video.py](tools/qa_video.py) | 导出结果 | `out/qa/report.md`（十二项数据自查） |
+| [qa_labels.py](tools/qa_labels.py) | 渲染日志、`reference/drawn.json`、`reference/framemap.json` | 站名漏显示清单 |
+| [qa_camera.py](tools/qa_camera.py) | 渲染日志 | 镜头抖动、急变清单 |
+
+### 一次跑完
+
+输入都准备好以后，按这个顺序（Windows PowerShell 先运行 `$env:STATION_MODE="history"`，再单独运行导出脚本）：
+
+```sh
+python3 tools/render_basemap.py core region      # 底图，顺带建金字塔
+python3 tools/export_rail.py
+python3 tools/match_roads.py
+python3 tools/fix_offroad.py
+python3 tools/updown.py
+python3 tools/route_audit.py                     # 看报告，修数据
+python3 tools/bundle_offsets.py --video
+STATION_MODE=history python3 tools/export_video_data.py
+python3 tools/qa_video.py                        # 看报告
+```
+
+## 画面（`video/src/bus/`）
+
+| 文件 | 做什么 |
 | --- | --- |
-| 旧线延伸、新线开通、改名、迁站的先后 | [事件表](video/src/bus/timeline.ts)、[排期](video/src/bus/schedule.ts)、[状态计算](video/src/bus/state.ts) |
-| 线头生长、镜头取景、地图分层、历史站名与片尾 | [正式画面](video/src/bus/BusDraft.tsx)、[数据结构和加载](video/src/bus/data.ts)、[改线跟拍](video/src/bus/morphCamera.ts) |
-| 固定站名字位、避让线路、总站进站及线路牌 | [字位布局](video/src/bus/stationLabelLayout.ts)、[遮挡检测](video/src/bus/labelObstacles.ts)、[进站几何](video/src/bus/terminalApproach.ts)、[线路牌](video/src/bus/terminalBadges.ts) |
-| 多线路并排、专线共用绿轨、矮寨盘山公路 | [车道排布](tools/bundle_offsets.py)、[共用绿轨](tools/green_tracks.py)、[道路拼接](tools/aizhai_road.py) |
-| 线路版本、历史站名与底图层级 | [导出流程](tools/export_video_data.py)、[站史](tools/history_stops.py)、[静态底图绘制](tools/render_basemap.py)、[瓦片金字塔](tools/basemap_pyramid.py) |
+| [timeline.ts](video/src/bus/timeline.ts) | 事件表：每个事件的日期、文字、线路、站点变动、车辆标签、说明字幕 |
+| [schedule.ts](video/src/bus/schedule.ts) | 排期：每个事件、每条线从第几帧开始画多少帧，镜头移动多久 |
+| [state.ts](video/src/bus/state.ts) | 当前帧每条线画到哪里、是灰色还是本色、是不是焦点 |
+| [BusDraft.tsx](video/src/bus/BusDraft.tsx) | 正式画面：线路、车道、胶囊、站名、终点标识、镜头、片头片尾、来源页 |
+| [data.ts](video/src/bus/data.ts) | 数据结构和加载，画线进度和实际位置的换算（`t2d`） |
+| [filmMap.tsx](video/src/bus/filmMap.tsx) | 镜头推拉（`lerpCam`）和底图金字塔（`Pyramid`） |
+| [filmHud.tsx](video/src/bus/filmHud.tsx) | 界面：事件条、左侧数据面板、缩略图容器、底部徽标栏 |
+| [filmStyle.ts](video/src/bus/filmStyle.ts) | 全片共用的尺寸、线宽、车道间距、颜色、字体 |
+| [morphCamera.ts](video/src/bus/morphCamera.ts) | 改线分段的取景，把共用路段上新增的停靠站带进画面 |
+| [stationLabelLayout.ts](video/src/bus/stationLabelLayout.ts) | 站名字位，预排数据在 `stationLabelShots.json` |
+| [labelObstacles.ts](video/src/bus/labelObstacles.ts) | 站名要避开的线、字和界面 |
+| [terminalApproach.ts](video/src/bus/terminalApproach.ts) | 乾州汽车总站的进站几何 |
+| [terminalBadges.ts](video/src/bus/terminalBadges.ts) | 终点号码牌的排布 |
+| [railMarkers.ts](video/src/bus/railMarkers.ts) | 铁路、高铁、机场、磁浮的车站图标 |
+| [music.ts](video/src/bus/music.ts) | 配乐曲目和来源页的配乐署名 |
+
+`camhint.json`、`lens.json`、`futlens.json`、`morph.json`、`morphsec.json`、`stchg.json` 都是导出脚本生成的，不要手改；`bridge.json` 是新桥的几何。
+
+`reference/` 里是正片的[逐事件帧号表](reference/framemap.json)和[画线版本表](reference/drawn.json)（区分新开线和改线），站名自查要用。改了排期要一起重新生成。
 
 ## 核对正式排期
 
-先按首页运行 npm ci，再在仓库根目录运行下面的命令。列举合成会执行排期计算；这一步可以在没有整套原片地图的情况下核对 80,807 帧。
+先在仓库根目录 `npm ci`，再运行下面的命令。列出合成时会把排期算一遍，没有整套地图也能核对总帧数是不是 80,807：
 
 ```sh
 npx remotion compositions production/jishou/video/src/index.tsx
 ```
 
-[逐事件帧号表](reference/framemap.json)包含每个历史事件及其线路生长的起止帧。[核验版本表](reference/drawn.json)区分新线和改线。
+## 用自备数据渲染正式画面
 
-## 用自备数据运行正式画面
+在本目录下建 `video/public/`，放入 `lines.json`、`stations.json`、`rail.json`、`future.json` 和 `basemap/`。底图要有 `core_levels.json`、`region_levels.json` 和它们指向的瓦片。字段类型、坐标原点和图层名称见 [data.ts](video/src/bus/data.ts)。
 
-正片按线路版本编号、站号和历史年份连接多个数据源。自备兼容的吉首导出数据时，创建此目录下的 `video/public/`，放入 `lines.json`、`stations.json`、`rail.json`、`future.json` 以及 `basemap/`。底图需要 `core_levels.json`、`region_levels.json` 和各层描述指向的 PNG 瓦片。字段类型、坐标原点和图层名称见 [data.ts](video/src/bus/data.ts)。原始道路服务响应、栅格缓存和录音由各素材权利人管理。全片逐像素复现需要与定版一致的这些输入；用另一座城市要重新计算线路长度和画线排期，不能只替换地名。
-
-以下从仓库根目录执行，以第 1372 帧检查 1 路北延到站：
+从仓库根目录渲染第 1,372 帧，看 1 路北延到站：
 
 ```sh
 npx remotion still production/jishou/video/src/index.tsx BusDraft out/north-extension.png --frame=1372 --public-dir=production/jishou/video/public
 ```
 
-若从整理好的历史路网重新导出，在此目录下准备 `data/lines/` 内的线路版本、站名与定位表、方向分支、匹配道路等输入，以及 `data/osm/roads.json`。脚本中列有输入文件名和字段。车道脚本生成 `bundled_all.json`，导出脚本生成渲染器读取的线路、站史以及若干排期文件，会改写本目录中的镜头与站史参数，宜在自己的工作分支运行。Python 工具用到 numpy、scipy、shapely 和 Pillow，站史导出通过 npm 运行 tsx 读取事件表。
+整片渲染、自查和配乐的命令见 [08 自查与渲染](../../docs/08-qa-and-render.md) 和 [09 配乐与发布](../../docs/09-music-and-publish.md)。
 
-要从 GIS 输入重新绘制底图，先准备城区的 OSM 要素、建筑轮廓与 WorldCover 栅格，再将区域级 OSM 与栅格放入 `data/region/`。安装 matplotlib、rasterio、numpy、shapely 和 Pillow 后，从本目录执行 `python3 tools/render_basemap.py core region`，它会同时建立金字塔。
+## 没有放进仓库的部分
 
-## 用实际渲染日志验收
-
-在本目录执行以下命令，分别核对逐帧镜头和每个线路版本画线期间显示过的站号。render.log 须来自开启详细日志的 BusDraft 渲染。修改排期后要同步更新两个 reference 文件。吉首修订稿实测 1,697 项站名全部在相应时段可读，逐帧镜头自查问题为 0 段。
-
-```sh
-python3 tools/qa_camera.py ../../out/render.log
-python3 tools/qa_labels.py ../../out/render.log reference/drawn.json video/public/lines.json --framemap reference/framemap.json --output out/qa/labels.txt
-```
-
-## 导出与配乐
-
-在上面列出的输入就绪后，从本目录运行以下命令。第一行排列共享走廊的车道，第二行按历年站点生成 B 版导出文件。Windows PowerShell 可先执行 `$env:STATION_MODE="history"`，再单独运行 Python 脚本。
-
-```sh
-python3 tools/bundle_offsets.py --video
-STATION_MODE=history python3 tools/export_video_data.py
-python3 tools/qa_video.py
-```
-
-导出结束后可回到仓库根目录，先跑一个静帧，再启动整片。以下命令用两个渲染工作进程，把详细日志留给站名与镜头自查。更换数据后应按自己的排期重新核对总帧数。
-
-```sh
-npx remotion render production/jishou/video/src/index.tsx BusDraft out/jishou-picture.mp4 --public-dir=production/jishou/video/public --muted --concurrency=2 --log=verbose > out/render.log 2>&1
-```
-
-如需配乐，先备好有权使用的音轨，按排期剪至与画面同长。原片的远景章节在第 75,337 帧切歌。以下示例为吉首原排期，通过 FFmpeg 封装 AAC，再用 ffprobe 实数视频包。其他城市应使用自己的帧数与时长。
-
-```sh
-ffmpeg -i out/jishou-picture.mp4 -i soundtrack.wav -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -b:a 192k -t 2693.566667 -movflags +faststart out/jishou-final.mp4
-ffprobe -v error -count_packets -show_entries stream=codec_type,duration,nb_read_packets -of compact out/jishou-final.mp4
-```
+- **数据输入**：`data/lines/`（线路版本、站序、站史表）、`data/osm/`、`data/region/` 等。体积大，一部分还来自商业地图服务。
+- **抓取商业地图和第三方网页的脚本**：取站点坐标、线路折线、历史站表页面的那些。按服务条款不公开，做法在 [01](../../docs/01-research.md)、[02](../../docs/02-map-and-coords.md)、[03](../../docs/03-routes.md) 章里讲。
+- **配乐**：见 [09 配乐与发布](../../docs/09-music-and-publish.md)。
+- **整片底图**：几千张瓦片，按 [02 章](../../docs/02-map-and-coords.md) 用自己的数据重画。

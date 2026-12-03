@@ -18,4 +18,4 @@
 python3 scripts/extract-jishou-excerpt.py /path/to/full-public /path/to/cameras.log out/excerpt-assets
 ```
 
-[正片](https://www.bilibili.com/video/BV1jT1xzYEV5/) · [吉首案例](../docs/吉首案例.md) · [项目素材与授权](../docs/素材与授权.md)
+[正片](https://www.bilibili.com/video/BV1jT1xzYEV5/) · [成片总览](../docs/00-overview.md) · [项目素材与授权](../docs/licensing.md)
